@@ -62,6 +62,7 @@ def convert_to_zarr_fuse(
 ) -> xr.Dataset:
     """Validate and copy the local ``tensors`` dataset to Zarr Fuse."""
     source = open_source_dataset(source_store)
+    source = source.chunk({"sample_id": -1})
     schema = load_destination_schema(
         schema_path,
         store_url=store_url,
@@ -80,7 +81,8 @@ def convert_to_zarr_fuse(
 
 def main() -> None:
     """Run the standalone local-Zarr to Zarr-Fuse conversion."""
-    default_schema = Path(__file__).resolve().parent / "input_data" / "data_schema.yaml"
+    parent_dir = Path(__file__).resolve().parent
+    default_schema = parent_dir / "input_data" / "data_schema.yaml"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source_store", type=Path, help="Local homogenization Zarr store.")
     parser.add_argument("--schema", type=Path, default=default_schema, help="Zarr Fuse schema YAML.")

@@ -46,6 +46,7 @@ tensors:
         param_name:
             type: "str[64]"
             unit: ""
+            sorted: false
             description: "Quasi Monte Carlo parameter name."
             chunk_size: 64
         tensor_comp:
@@ -56,6 +57,7 @@ tensors:
         xyz:
             type: "str[1]"
             unit: ""
+            sorted: false
             description: "Cartesian coordinate component."
             chunk_size: 3
     ATTRS:
