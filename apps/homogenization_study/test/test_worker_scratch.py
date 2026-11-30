@@ -6,8 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 from mlmc.level_simulation import LevelSimulation
+from mlmc.sampling_pool_dask import SamplingPoolDask
 
-from homogenization_study.mlmc_worker import WorkerScratchSamplingPool
+from homogenization_study import job
 
 
 def write_sample(config, sample_input):
@@ -47,9 +48,10 @@ def test_pbs_task_uses_worker_scratch(tmp_path, monkeypatch, debug, fail, sample
     driver.mkdir()
     worker = tmp_path / "worker"
     worker.mkdir()
-    monkeypatch.setenv("SCRATCHDIR", str(worker))
+    monkeypatch.setenv("SCRATCHDIR", str(driver))
     level = LevelSimulation({"fail": fail}, need_sample_workspace=True, calculate=write_sample, level_id=0)
-    pool = WorkerScratchSamplingPool(InlineClient(), work_dir=str(driver), debug=debug)
+    pool = SamplingPoolDask(InlineClient(), work_dir=str(driver), debug=debug, worker_work_dir=job.worker_work_dir)
+    monkeypatch.setenv("SCRATCHDIR", str(worker))
     pool._distributed = SimpleNamespace(fire_and_forget=lambda future: None)
     pool.schedule_sample((sample_id, 1), level)
     successful, failed, running, _ = pool.get_finished()

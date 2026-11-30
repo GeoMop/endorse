@@ -45,8 +45,6 @@ class Input(DotDir):
 class Scratch(DotDir):
     """Node-local or local working directories."""
 
-    _mlmc_output_dir = "output"
-
 
 class Output(DotDir):
     """Persistent study artifacts."""
@@ -78,6 +76,14 @@ def __getattr__(name: str) -> Any:
     if name == "scratch":
         return _scratch(output)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def worker_work_dir() -> Path:
+    """Return the sample workspace base on the process executing a Dask task."""
+    scratch_paths = _scratch(None)
+    if scratch_paths is None:
+        raise RuntimeError("Expected a PBS worker with SCRATCHDIR set.")
+    return scratch_paths.dir_path
 
 
 def set_workdir(workdir: Path, input_dir: Path | None = None) -> None:

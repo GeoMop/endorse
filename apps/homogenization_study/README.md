@@ -16,6 +16,8 @@ HDF storage will manage samples and restart state, while Zarr will store the com
 The application is intentionally independent of `chodby_trans`. Similar modules should keep compatible concepts and
 names where practical so stable common behavior can later move into `src/endorse`.
 
+See [Dask wrapper review](DASK_REVIEW.md) for the launch/cleanup contract, current findings, and test coverage.
+
 The deterministic small test uses real Flow123d solves and keeps a separate directory for each of its three cases:
 
 ```bash

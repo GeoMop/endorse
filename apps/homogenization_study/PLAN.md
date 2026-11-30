@@ -98,6 +98,12 @@ Current Stage B implementation steps:
 9. Provide an independent converter that validates the local dataset against the same schema and writes its
    `tensors` node to a configurable Zarr Fuse destination.
 
+### Worker workdirs in MLMC (2026-11-27)
+
+1. Add and test the MLMC worker workdir resolver and worker-side retention.
+2. Use the standard Dask pool with the PBS scratch resolver and remove the application adapter.
+3. Verify both repositories against the local MLMC source while preserving the installed dependency.
+
 ## Generalization policy
 
 - Keep copied behavior recognizably parallel to its `chodby_trans` source while the two applications are evolving.
@@ -106,6 +112,15 @@ Current Stage B implementation steps:
 - Keep application-specific configuration, result schemas, and physical orchestration in their owning application.
 
 ## AGENT Log
+
+- 2026-11-30: Simplified the MLMC scratch change after review. PBS passes an explicit driver workdir and a
+  worker resolver. MLMC uses the existing workspace initialization and retention helpers. The Dask review
+  records the diagnostic limits.
+
+- 2026-11-27: Replaced the PBS pool adapter with MLMC's worker workdir resolver. PBS still collects
+  `$SCRATCHDIR/workdir` from each node. Local runs and explicit workdir overrides use the shared pool path.
+  Verified the worker lifecycle, PBS driver contracts, and local Zarr conversion against the MLMC checkout
+  through `PYTHONPATH`. The installed MLMC dependency was left in place.
 
 - `job.scratch` now reads the current process's `SCRATCHDIR` on access. The worker and driver use the same
   interface, and local runs without PBS scratch use the configured output directory.
@@ -249,6 +264,10 @@ Current Stage B implementation steps:
   boundaries, configuration, and focused contract tests. The real mesh and three-load calculation remain USER work.
 
 ## AGENT Questions And Remarks
+
+- 2026-11-27: Deploy an MLMC revision with `SamplingPoolDask(worker_work_dir=...)` to the PBS environment
+  before verifying the standard pool on a heterogeneous MetaCentrum allocation. The Flow123d model was not
+  rerun for this workspace refactor.
 
 - 2026-11-23: `workdir_07` completed 26 of 200 samples; 174 failed. Worker logs show 172 Dask task
   `PermissionError` events on charon02/06 while MLMC creates sample directories. The driver passed its

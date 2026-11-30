@@ -5,7 +5,7 @@ sampling driver, PBS shell regressions, homogenization driver contracts, Chodby 
 `chodby_trans/dask_test` demonstration. `src/endorse/homogenisation.py` contains numerical averaging code,
 with no Dask orchestration; no numerical changes are proposed here.
 
-This review adds descriptions and comments only. The behavioral changes below remain recommendations.
+This review distinguishes the current behavior from proposed changes.
 
 ## Current contract
 
@@ -24,24 +24,25 @@ This review adds descriptions and comments only. The behavioral changes below re
 
 ## Findings
 
-### P1: task workspaces still use the driver's scratch root on every node
+### Resolved: worker-local workspace handling in MLMC
 
-Location: `sensitivity_sampling.py`, `run_mlmc_sampling`, pool construction; `job.py`, `set_workdir`;
-`problem_simulation.py`, `run_homogenization_sample`.
+`workdir_07` exposed two scratch mounts in one allocation. MLMC previously sent the driver's
+`/scratch/local.ssd/.../workdir/output` to workers whose PBS scratch was under `/scratch.ssd`.
+An application pool adapter initially handled worker-local workspace creation and retention.
 
-The driver resolves `job.scratch.dir_path` on the head node and passes that absolute path as the pool's `work_dir`.
-The installed MLMC `SamplingPoolDask.schedule_sample` passes its derived `output` directory unchanged to
-`SamplingPool.calculate_sample`; `handle_sim_files` creates it and changes cwd on the executing worker.
-`dask worker --local-directory` controls Dask runtime/spill files and does not override this task argument.
+The standard MLMC Dask pool now accepts a serializable `worker_work_dir` resolver. PBS sampling passes
+`job.worker_work_dir`, which reads the executing worker's `SCRATCHDIR`. MLMC creates sample directories
+under `$SCRATCHDIR/workdir/output`, restores cwd after each calculation, and applies the retention policy
+on the same worker. The driver records results and timings. Local runs and explicit pool workdirs use
+the shared-directory behavior. For heterogeneous scratch, the caller supplies an explicit driver-local
+`work_dir` and a worker resolver. PBS continues to collect `$SCRATCHDIR/workdir` from each node.
 
-For example, a head-node `/scratch/local.ssd/job123/workdir/output` is also used on a node whose own scratch is
-`/scratch.ssd/job123`. Task setup can fail before the physical calculation, or write outside the workspace collected
-by PBS. The worker preload's correct node-local `job.scratch` cannot repair the already supplied task path.
-This is established from the installed MLMC call path, not reproduced on a real heterogeneous allocation.
+The pool uses MLMC's existing retention helpers. A setup failure can leave a partial workspace for PBS
+to collect. If archiving raises after a failed calculation, the Dask future reports the archive error.
+The calculation traceback is available in the worker output.
 
-Recommendation: resolve the sample workspace on the executing worker, and keep pool cleanup/move paths consistent
-with that choice. Test the actual MLMC workspace boundary with different simulated head/worker roots, including
-an error before calculation and output collection. Fixing only `job.set_workdir` is insufficient.
+The cwd-based workspace implementation requires separate worker processes with one computation thread each.
+Install an MLMC revision that supports `worker_work_dir` in the cluster environment before the next PBS run.
 
 ### P1: direct local sampling can execute concurrent cwd changes in one process
 

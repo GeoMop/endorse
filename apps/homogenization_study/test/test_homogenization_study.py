@@ -75,7 +75,7 @@ def test_level_simulation_serializes_only_lightweight_worker_references(tmp_path
     worker_allocation = tmp_path / "worker_scratch"
     worker_allocation.mkdir()
     monkeypatch.setenv("SCRATCHDIR", str(worker_allocation))
-    assert job.scratch.mlmc_output_dir == worker_allocation / "workdir" / "output"
+    assert job.worker_work_dir() == worker_allocation / "workdir"
     monkeypatch.delenv("PBS_JOBID")
     monkeypatch.delenv("SCRATCHDIR")
     assert job.scratch.dir_path == run_dir

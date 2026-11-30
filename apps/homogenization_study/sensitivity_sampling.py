@@ -25,7 +25,6 @@ from mlmc.sampling_pool_dask import SamplingPoolDask
 from homogenization_study import job
 from homogenization_study.create_mesh import create_homogenization_mesh
 from homogenization_study.dask_status import scheduler_preload_status, worker_preload_status
-from homogenization_study.mlmc_worker import WorkerScratchSamplingPool
 from homogenization_study.model import StudyMeshFiles
 from homogenization_study.problem_simulation import (
     HomogenizationSimulation,
@@ -220,20 +219,21 @@ def run_mlmc_sampling(
         validate_cluster_preloads(client)
     if job.output is None:
         raise RuntimeError("Call job.set_workdir before starting sampling.")
-    pool_class = WorkerScratchSamplingPool if workdir is None and job.in_pbs_job() else SamplingPoolDask
     pool_workdir = job.scratch.dir_path if workdir is None else Path(workdir).resolve()
     pool_workdir.mkdir(parents=True, exist_ok=True)
+    worker_workspace = {"worker_work_dir": job.worker_work_dir} if workdir is None and job.in_pbs_job() else {}
     if meshes is None:
         homogenization_mesh = create_homogenization_mesh(cfg, job.output.homogenization_mesh_dir)
         meshes = StudyMeshFiles(micro_mesh=Path(""), homogenization_mesh=homogenization_mesh)
 
     simulation = prepare_sampling(cfg, meshes)
     storage = initialize_hdf_storage(cfg)
-    pool = pool_class(
+    pool = SamplingPoolDask(
         client,
-        work_dir=str(pool_workdir),
         debug=not bool(cfg.ot_sensitivity.clean_sample_dir),
         clean=bool(cfg.ot_sensitivity.clean_sample_dir),
+        work_dir=str(pool_workdir),
+        **worker_workspace,
     )
     try:
         sampler = Sampler(storage, pool, simulation, mlmc_level_parameters(cfg), seed=seed)
