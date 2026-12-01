@@ -15,6 +15,7 @@ from .homogenisation import (
     SubMeshSubproblem,
     Subproblems,
     validate_subdomain_coverage,
+    voigt_to_tensor,
 )
 from .mesh_class import Mesh, load_mesh
 from . import large_mesh_shift
@@ -43,7 +44,10 @@ def macro_transport(cfg:dotdict):
         conductivity_eval = lambda XYZ: conductivity_mockup_eval(
             cfg.geometry, cfg.transport_microscale.bulk_field_params, XYZ
         )
-        fields = dict(conductivity=conductivity_eval(micro_mesh.el_barycenters().T))
+        fields = dict(
+            conductivity=conductivity_eval(micro_mesh.el_barycenters().T),
+            cross_section=np.ones(len(micro_mesh.elements), dtype=float),
+        )
         conductivity_file = macro_conductivity(
             cfg, micro_mesh, macro_mesh, macro_model_el_indices, fields
         )
@@ -153,7 +157,14 @@ def macro_conductivity(cfg:dotdict, micro_mesh: Mesh, macro_mesh: Mesh, homogeni
     #subprobs = make_subproblems(macro_mesh, micro_mesh, macro_shape, subdivision)
 
     #subdomains = [Subdomain.for_element(micro_mesh, macro_mesh.elements[ie]) for ie in homogenized_els]
-    subproblems = Subproblems.create(macro_mesh, homogenized_els, micro_mesh, macro_shape, subdivision)
+    subproblems = Subproblems.create(
+        macro_mesh,
+        homogenized_els,
+        micro_mesh,
+        macro_shape,
+        subdivision,
+        fields["cross_section"],
+    )
     if homogenization_cfg.get("coverage_preflight", False):
         validate_subdomain_coverage(subproblems)
     # debugging output of the subdomains
@@ -167,13 +178,12 @@ def macro_conductivity(cfg:dotdict, micro_mesh: Mesh, macro_mesh: Mesh, homogeni
 
     # Heterogeneous conductiity tensor stored in Voigt notation.
     dflt_cond = cfg.transport_macroscale.default_conductivity
-    # TODO: possibly get just comutational elements (given computation regions)
+    # TODO: possibly get just computational elements (given computation regions)
     n_elements = len(macro_mesh.elements)
 
     conductivity = np.empty((n_elements, 9))
     conductivity[:, :] = np.array([dflt_cond, 0, 0, 0, dflt_cond, 0, 0, 0, dflt_cond])
-    voigt_indices = [0, 5, 4, 5, 1, 3, 4, 3, 2]
-    conductivity[homogenized_els[:], :] = conductivity_tensors[:, voigt_indices[:]]
+    conductivity[homogenized_els[:], :] = voigt_to_tensor(conductivity_tensors).reshape(-1, 9)
 
 
     input_fields_file = Path(cfg.transport_macroscale.input_fields_file)
@@ -311,8 +321,6 @@ def micro_load_response(cfg, subprobs:Subproblems, i_load, load, fields):
     Return (n_subdomains, (load_avg, respons_avg))
     TODO: finish param to Flow, test
     """
-    cfg_micro = cfg.transport_microscale
-    cfg_flow = cfg.machine_config
     def micro(iprob, subprob):
         tag = f"load_{i_load}_{iprob}"
         avg_l, avg_r = micro_problem(cfg, tag, subprob, load, fields)
@@ -326,7 +334,7 @@ def micro_load_response(cfg, subprobs:Subproblems, i_load, load, fields):
     return subprobs.subdomains_average(subdomain_load), subprobs.subdomains_average(subdomain_response)
 
 @report
-# @memoize
+@memoize
 def subproblem_input(subproblem, fields):
     mesh = subproblem.submesh
     # micro_elements = np.asarray(subproblem.micro_elements, dtype=int)
@@ -352,11 +360,18 @@ def _interpolate_empty_subdomains(
     micro_points = output_mesh.el_barycenters()[micro_bulk]
     macro_element_indices = np.asarray(subproblem.macro_elements, dtype=int)[empty_subdomain_indices]
     macro_points = subproblem.macro_mesh.el_barycenters()[macro_element_indices]
+    # Note:
+    # Setting method="nearest" is robust and solves problem around boundary
+    # where we often get empty subdomains.
+    # On the other hand, setting "method="linear" gives often NaNs.
+    # The nearest interpolation however gives "messy" values on the boundary.
+    # We might want this still produce NaNs and fail later (in eq. tensor),
+    # and create inflated micro mesh instead.
     return griddata(
         micro_points,
         np.asarray(element_values)[micro_bulk],
         macro_points,
-        method="linear",
+        method="nearest",
     )
 
 
@@ -378,7 +393,7 @@ def micro_postprocess(
     load_averages = avg_matrix @ load_el_values
     response_averages = avg_matrix @ response_el_values
 
-    empty_subdomains = subproblem.empty_subdomain_indices(output_mesh)
+    empty_subdomains = np.flatnonzero(np.asarray(avg_matrix.sum(axis=1)).ravel() == 0.0)
     if empty_subdomains.size:
         load_averages[empty_subdomains] = _interpolate_empty_subdomains(
             subproblem, output_mesh, empty_subdomains, load_el_values
@@ -390,6 +405,7 @@ def micro_postprocess(
     return load_averages, response_averages
 
 
+@memoize
 def micro_problem(cfg, tag, subproblem, load, fields):
     cfg_micro = cfg.transport_microscale
     with workdir(f"load_{tag}", inputs=[]):
